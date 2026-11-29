@@ -20,4 +20,6 @@ app.MapGet("/api/products", (HttpContext context) =>
         });
     });
 
+app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }));
+
 app.Run();
