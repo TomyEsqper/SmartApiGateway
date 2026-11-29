@@ -1,0 +1,62 @@
+## .NET / C# build & cache artifacts
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+*.user
+*.userosscdb
+*.userprefs
+*.scmp
+*.suo
+*.cache
+*.ilproj
+*.nuget.props
+*.nuget.targets
+*.nupkg
+*.snk
+*.dbmdl
+*.dbproj.schemaview
+*.jfm
+*.pfx
+*.publishsettings
+*.pidb
+*.svclog
+*.scc
+*_i.c
+*_p.c
+*_h.h
+*.ilk
+*.pdb
+*.meta
+*.appx
+*.appxbundle
+*.msix
+*.msixbundle
+*.msi
+*.appxupload
+*.appxsym
+*.msixsym
+
+# Visual Studio / Rider / Editors
+.vs/
+.idea/
+*.vscode/
+*.swp
+*~.nib
+
+# Test results & coverage
+[Tt]est[Rr]esult*/
+[Cc]overage*/
+*.coverage
+*.coveragexml
+
+# Secrets & local overrides (nunca subir credenciales reales)
+appsettings.*.Local.json
+secrets.json
+.env
+.env.*
+!.env.example
+
+# OS generated files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,7 @@
+### 1. Probar Products.Api directo (puerto 5101)
+GET http://localhost:5101/api/products
+Accept: application/json
+
+### 2. Probar a través del Gateway (puerto 5100)
+GET http://localhost:5100/products/api/products
+Accept: application/json
