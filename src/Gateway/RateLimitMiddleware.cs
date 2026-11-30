@@ -56,6 +56,17 @@ public sealed class RateLimitMiddleware
             await _redisDb.KeyExpireAsync(redisKey, TimeSpan.FromSeconds(60));
         }
 
+        var remaining = Math.Max(0, plan.MaxRequestsPerMinute - (int)currentCount);
+        
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers["X-RateLimit-Limit"] =
+                plan.MaxRequestsPerMinute.ToString(CultureInfo.InvariantCulture);
+            context.Response.Headers["X-RateLimit-Remaining"] = 
+                remaining.ToString(CultureInfo.InvariantCulture);
+            return Task.CompletedTask;
+        });
+
         if (currentCount > plan.MaxRequestsPerMinute)
         {
             var secondsRemaining = Math.Max(1,60 - nowUtc.Second);
