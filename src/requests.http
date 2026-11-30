@@ -1,0 +1,6 @@
+﻿### 1. Sin API Key -> debe devolver 401 Unauthorized
+GET http://localhost:5100/products/api/products
+
+### 2. Con API Key válida (Free: límite 5/min) -> haz clic en "Run" 6 veces seguidas
+GET http://localhost:5100/products/api/products
+X-Api-Key: free-key-123
