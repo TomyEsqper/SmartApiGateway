@@ -11,6 +11,14 @@ public sealed class RateLimitMiddleware
     private readonly IDatabase _redisDb;
     private readonly IDbContextFactory<GatewayDbContext> _dbContextFactory;
     private readonly ILogger<RateLimitMiddleware> _logger;
+    
+    private const string RateLimitLuaScript = """
+        local count = redis.call("INCR", KEYS[1])
+        if count == 1 then
+        redis.call("EXPIRE", KEYS[1], tonumber(ARGV[1]))
+        end
+        return count
+    """;
 
     public RateLimitMiddleware(
         RequestDelegate next,
@@ -35,6 +43,12 @@ public sealed class RateLimitMiddleware
         }
 
         var apiKeyValue = apiKeyValues.First()!.Trim();
+        if (apiKeyValue.Length > 128 || apiKeyValue.Any(char.IsControl))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(new { error = "Invalid API Key format" });
+            return;
+        }
 
         await using var db = await _dbContextFactory.CreateDbContextAsync();
         
@@ -49,32 +63,55 @@ public sealed class RateLimitMiddleware
             await context.Response.WriteAsJsonAsync(new { error = "Invalid or inactive API Key" });
             return;
         }
+
+        if (apiKeyRecord.Plan is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new { error = "API Key is not associated with a plan" });
+            return;
+        }
         
-        var MaxRequestsPerMinute = apiKeyRecord.Plan.MaxRequestsPerMinute;
-        var clientName = apiKeyRecord.ClientName;
+        var maxRequestsPerMinute = apiKeyRecord.Plan.MaxRequestsPerMinute;
+        var clientName = apiKeyRecord.ClientName?.Trim() ?? string.Empty;
+        
+        if (string.IsNullOrWhiteSpace(clientName)) { clientName = "Unknown Client";}
 
         var nowUtc = DateTime.UtcNow;
         var windowId = nowUtc.ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture);
         var redisKey = $"rate:{apiKeyValue}:{windowId}";
+        
+        long currentCount;
 
-        var currentCount = await _redisDb.StringIncrementAsync(redisKey);
-        if (currentCount == 1)
+        try
         {
-            await _redisDb.KeyExpireAsync(redisKey, TimeSpan.FromSeconds(60));
+            var result = await _redisDb.ScriptEvaluateAsync(
+                RateLimitLuaScript,
+                new RedisKey[] { redisKey},
+                new RedisValue[] {60});
+            currentCount = (long)result;
+        }
+        catch (RedisException ex)
+        {
+            _logger.LogError(ex, "Error al consultar Redis para rate limit de {ApiKey}", apiKeyValue);
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            await context.Response.WriteAsJsonAsync(new { error = "Rate limiter temporarily unavailable" });
+            return;
         }
 
-        var remaining = Math.Max(0, MaxRequestsPerMinute - (int)currentCount);
+        var remaining = Math.Max(0, maxRequestsPerMinute - (int)currentCount);
         
         context.Response.OnStarting(() =>
         {
             context.Response.Headers["X-RateLimit-Limit"] =
-                MaxRequestsPerMinute.ToString(CultureInfo.InvariantCulture);
+                maxRequestsPerMinute.ToString(CultureInfo.InvariantCulture);
             context.Response.Headers["X-RateLimit-Remaining"] = 
                 remaining.ToString(CultureInfo.InvariantCulture);
+            context.Response.Headers["X-Client-Name"] = 
+                clientName;
             return Task.CompletedTask;
         });
 
-        if (currentCount > MaxRequestsPerMinute)
+        if (currentCount > maxRequestsPerMinute)
         {
             var secondsRemaining = Math.Max(1, 60 - nowUtc.Second);
             
@@ -86,13 +123,13 @@ public sealed class RateLimitMiddleware
                 clientName,
                 apiKeyValue,
                 currentCount,
-                MaxRequestsPerMinute);
+                maxRequestsPerMinute);
 
             await context.Response.WriteAsJsonAsync(new
             {
                 error = "Rate limit exceeded",
                 client = clientName,
-                limitPerMinute = MaxRequestsPerMinute,
+                limitPerMinute = maxRequestsPerMinute,
                 retryAfterSeconds = secondsRemaining
             });
             return;
